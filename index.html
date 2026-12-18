@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Погода · Зимняя улица</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+    background:radial-gradient(circle at 50% 20%,#16324a,#0b1622 70%);
+    min-height:100vh;display:flex;align-items:center;justify-content:center;
+    padding:16px;overflow:hidden;
+  }
+  .card{
+    position:relative;width:100%;max-width:640px;border-radius:28px;
+    color:#fff;overflow:hidden;isolation:isolate;
+    background:#0d1b2a;
+    border:1px solid rgba(255,255,255,.16);
+    box-shadow:0 28px 80px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.12);
+    min-height:720px;
+  }
+  /* ================= СЦЕНА ================= */
+  .scene{
+    position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;
+    transition:filter 1.2s ease;
+  }
+  .sky{
+    position:absolute;inset:0;
+    background:linear-gradient(180deg,#1c3557 0%,#33557d 45%,#8fb4cf 78%,#d7e4ec 100%);
+    transition:background 1.5s ease;
+  }
+  .scene[data-tod="night"] .sky{
+    background:linear-gradient(180deg,#060d1c 0%,#101f3d 45%,#1e3354 78%,#2c4668 100%);
+  }
+  .scene[data-tod="dawn"] .sky{
+    background:linear-gradient(180deg,#221a4a 0%,#5c5f95 40%,#c98f78 75%,#f0c7a4 100%);
+  }
+  .scene[data-tod="day"] .sky{
+    background:linear-gradient(180deg,#18365e 0%,#3f77b5 48%,#8fc1e8 78%,#dbeaf5 100%);
+  }
+  .scene[data-tod="dusk"] .sky{
+    background:linear-gradient(180deg,#2a1444 0%,#7b3a63 42%,#d17562 76%,#f3b17f 100%);
+  }
+  .scene.city-spb .sky{filter:saturate(.72) brightness(.92)}
+  .scene.city-village .sky{filter:saturate(.62) brightness(.95)}
+
+  .haze{
+    position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(180deg,rgba(210,228,244,0) 0%,rgba(210,228,244,.10) 55%,rgba(225,238,248,.34) 100%);
+    mix-blend-mode:screen;opacity:.65;transition:opacity 1.5s ease;
+  }
+  .scene[data-tod="night"] .haze{opacity:.28}
+  .scene.foggy .haze{opacity:1;background:linear-gradient(180deg,rgba(215,228,238,.15),rgba(225,235,244,.62))}
+  .scene.city-spb .haze{opacity:.85;background:linear-gradient(180deg,rgba(200,215,228,0) 0%,rgba(200,215,228,.15) 45%,rgba(220,232,242,.42) 100%)}
+  .scene.city-village .haze{opacity:.82;background:linear-gradient(180deg,rgba(210,228,244,0) 0%,rgba(225,238,250,.18) 50%,rgba(240,248,255,.48) 100%)}
+  .vignette{
+    position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(4,10,18,.55) 100%);
+  }
+
+  .celestial{
+    position:absolute;top:26px;right:36px;width:64px;height:64px;border-radius:50%;
+    transition:all 1.5s ease;
+  }
+  .scene[data-tod="day"] .celestial,
+  .scene[data-tod="dawn"] .celestial,
+  .scene[data-tod="dusk"] .celestial{
+    background:radial-gradient(circle at 35% 35%,#fffdf0,#ffe082 58%,#f9a825);
+    box-shadow:0 0 34px 8px rgba(255,224,130,.55),0 0 80px 22px rgba(255,180,50,.25);
+  }
+  .scene[data-tod="dawn"] .celestial{top:90px;right:70px;opacity:.9}
+  .scene[data-tod="dusk"] .celestial{top:85px;right:60px;opacity:.9}
+  .scene[data-tod="night"] .celestial{
+    background:radial-gradient(circle at 35% 35%,#fff,#e6ecf5 60%,#b8c4d4);
+    box-shadow:0 0 26px 6px rgba(230,240,255,.35),0 0 65px 16px rgba(170,200,255,.18);
+    width:52px;height:52px;top:34px;right:48px;
+  }
+  .stars{position:absolute;inset:0;opacity:0;transition:opacity 1.5s ease}
+  .scene[data-tod="night"] .stars{opacity:.95}
+  .star{
+    position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;
+    animation:twinkle ease-in-out infinite;
+  }
+  @keyframes twinkle{0%,100%{opacity:.25}50%{opacity:1}}
+
+  .cloud{
+    position:absolute;border-radius:50%;filter:blur(3px);
+    background:rgba(235,242,250,.72);
+    animation:cloudFloat linear infinite;opacity:.8;
+  }
+  .scene[data-tod="night"] .cloud{background:rgba(130,150,180,.42)}
+  .scene[data-tod="dawn"] .cloud,.scene[data-tod="dusk"] .cloud{background:rgba(245,205,190,.55)}
+  .cloud::before,.cloud::after{
+    content:'';position:absolute;background:inherit;border-radius:50%;
+  }
+  .cloud::before{width:62%;height:100%;top:-32%;left:12%}
+  .cloud::after{width:48%;height:82%;top:-20%;right:10%}
+  @keyframes cloudFloat{
+    from{transform:translateX(-180px)}
+    to{transform:translateX(calc(100% + 760px))}
+  }
+
+  /* ================= ГОРОД ================= */
+  .city{
+    position:absolute;left:0;right:0;bottom:0;height:48%;overflow:hidden;
+  }
+
+  /* ================= LANDMARK ================= */
+  .landmark{
+    position:absolute;
+    bottom:0;
+    left:50%;
+    transform:translateX(-50%);
+    height:100%;
+    aspect-ratio:2/1;
+    pointer-events:none;
+    z-index:0;
+    display:none;
+    opacity:0.96;
+    --silhouette:#2a3a4a;
+    --snow:#eaf4fc;
+    --window:rgba(255,255,255,.22);
+    transition:opacity .6s ease;
+  }
+  .scene[data-tod="night"] .landmark{
+    --silhouette:#0a1220;
+    --snow:#3f5266;
+    --window:#ffd770;
+  }
+  .scene[data-tod="dawn"] .landmark,
+  .scene[data-tod="dusk"] .landmark{
+    --silhouette:#2a2338;
+    --snow:#e8d4b8;
+    --window:#ffd770;
+  }
+  .scene.city-krasnoyarsk .landmark-kras    { display:block; }
+  .scene.city-spb         .landmark-spb     { display:block; }
+  .scene.city-village     .landmark-village { display:block; }
+  .landmark svg{width:100%;height:100%;display:block}
+
+  /* ================= ДОМА ================= */
+  .buildings{
+    position:absolute;left:0;right:0;bottom:32%;height:58%;
+    display:flex;align-items:flex-end;gap:3px;padding:0 6px;
+    z-index:1;
+  }
+  .building{
+    position:relative;flex:0 0 auto;border-radius:3px 3px 0 0;
+    background:linear-gradient(180deg,#394d66 0%,#223143 60%,#172230 100%);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);
+    transition:background 1.5s ease;
+  }
+  .scene[data-tod="night"] .building{
+    background:linear-gradient(180deg,#0f1a2b 0%,#09111c 65%,#050a11 100%);
+  }
+  .scene[data-tod="dawn"] .building,
+  .scene[data-tod="dusk"] .building{
+    background:linear-gradient(180deg,#332c48 0%,#1d1a30 65%,#121020 100%);
+  }
+  .building::before{
+    content:'';position:absolute;left:-2px;right:-2px;top:-5px;height:8px;
+    background:linear-gradient(180deg,#ffffff,#dbe8f3 65%,#b8cade);
+    border-radius:6px 6px 2px 2px;
+    box-shadow:0 2px 4px rgba(0,0,0,.25);
+  }
+  .building::after{
+    content:'';position:absolute;left:4px;right:4px;top:3px;height:5px;
+    background:repeating-linear-gradient(90deg,rgba(220,240,255,.9) 0 2px,transparent 2px 7px);
+    clip-path:polygon(0 0,100% 0,97% 100%,90% 45%,84% 100%,76% 40%,70% 100%,62% 45%,56% 100%,48% 40%,42% 100%,34% 45%,28% 100%,20% 40%,14% 100%,7% 45%,0 100%);
+    opacity:.75;
+  }
+
+  .scene.city-spb .building{
+    background:linear-gradient(180deg,#3d4f63 0%,#2a3848 60%,#1c2734 100%);
+  }
+  .scene.city-spb[data-tod="night"] .building{
+    background:linear-gradient(180deg,#121c2b 0%,#0b131e 65%,#060a10 100%);
+  }
+
+  .scene.city-village .buildings{ gap:14px; padding:0 10px; }
+  .scene.city-village .building{
+    background:linear-gradient(180deg,#6b5a45 0%,#4a3d2e 60%,#33281d 100%);
+    min-width:44px;
+  }
+  .scene.city-village .building::before{
+    left:-8px;right:-8px;top:-12px;height:16px;
+    background:linear-gradient(180deg,#ffffff,#dbe8f3 55%,#a8bccf);
+    border-radius:50% 50% 4px 4px / 100% 100% 4px 4px;
+    clip-path:polygon(50% 0,100% 100%,0 100%);
+  }
+  .scene.city-village .building::after{display:none}
+  .scene.city-village[data-tod="night"] .building{
+    background:linear-gradient(180deg,#2a231b 0%,#1a1510 65%,#0e0b08 100%);
+  }
+  .scene.city-village .building .chimney{
+    position:absolute;right:22%;top:-22px;width:7px;height:16px;
+    background:#5a4a3a;border-radius:2px 2px 0 0;z-index:2;
+  }
+  .scene.city-village .building .chimney::after{
+    content:'';position:absolute;left:50%;top:-8px;width:16px;height:16px;
+    border-radius:50%;transform:translateX(-50%);
+    background:radial-gradient(circle,rgba(230,238,248,.8),rgba(230,238,248,0) 70%);
+    filter:blur(3px);
+    animation:smokeRise 5s ease-out infinite;
+  }
+  @keyframes smokeRise{
+    0%{transform:translate(-50%,10px) scale(.5);opacity:0}
+    20%{opacity:.8}
+    100%{transform:translate(-20%,-70px) scale(2.4);opacity:0}
+  }
+
+  .win{
+    position:absolute;width:6px;height:8px;border-radius:1px;
+    background:rgba(170,200,225,.14);
+    transition:background .8s ease,box-shadow .8s ease;
+  }
+  .scene[data-tod="night"] .win.lit,
+  .scene[data-tod="dawn"] .win.lit,
+  .scene[data-tod="dusk"] .win.lit{
+    background:linear-gradient(180deg,#ffe6a8,#f5b642);
+    box-shadow:0 0 7px rgba(255,200,90,.75),0 0 14px rgba(255,170,40,.35);
+  }
+  .win.lit.cool{
+    background:linear-gradient(180deg,#d7ecff,#89b8e8);
+    box-shadow:0 0 6px rgba(150,200,255,.55);
+  }
+  .win.off{background:rgba(120,145,170,.10)}
+  .scene[data-tod="night"] .win.off{background:rgba(25,36,54,.85)}
+
+  /* ================= ДЕРЕВЬЯ ================= */
+  .trees{
+    position:absolute;left:0;right:0;bottom:28%;height:30%;
+    display:flex;align-items:flex-end;justify-content:space-between;
+    padding:0 18px;gap:10px;
+    z-index:2;
+  }
+  .spruce{position:relative;flex:0 0 auto;width:26px;height:100%}
+  .spruce i{
+    position:absolute;left:50%;transform:translateX(-50%);
+    background:linear-gradient(180deg,#3e6f58 0%,#1f4436 100%);
+    clip-path:polygon(50% 0,100% 100%,0 100%);
+    border-radius:2px;
+  }
+  .spruce i::after{
+    content:'';position:absolute;inset:0;
+    background:linear-gradient(180deg,#f6fbff 0%,rgba(230,242,252,.85) 42%,rgba(200,220,238,0) 75%);
+    clip-path:polygon(50% 0,86% 62%,72% 58%,100% 100%,62% 94%,50% 100%,38% 94%,0 100%,28% 58%,14% 62%);
+    opacity:.9;
+  }
+  .spruce .t1{bottom:0;width:26px;height:46%}
+  .spruce .t2{bottom:26%;width:21px;height:42%}
+  .spruce .t3{bottom:52%;width:15px;height:36%}
+  .spruce .trunk{
+    position:absolute;left:50%;bottom:0;transform:translateX(-50%);
+    width:4px;height:14%;background:#302217;border-radius:1px;
+  }
+  .bare{position:relative;flex:0 0 auto;width:18px;height:78%}
+  .bare .stem{
+    position:absolute;left:50%;bottom:0;transform:translateX(-50%);
+    width:3px;height:100%;background:#3a2c22;border-radius:2px;
+  }
+  .bare .br{
+    position:absolute;width:2px;height:36%;background:#3a2c22;border-radius:2px;
+    transform-origin:bottom center;
+  }
+  .bare .br::after{
+    content:'';position:absolute;left:50%;top:0;width:2px;height:55%;
+    background:#3a2c22;transform:rotate(35deg);border-radius:2px;
+  }
+  .bare .snowcap{
+    position:absolute;left:50%;top:-4px;transform:translateX(-50%);
+    width:14px;height:5px;border-radius:50%;
+    background:linear-gradient(180deg,#fff,#d6e5f2);filter:blur(.2px);
+  }
+
+  /* ================= ФОНАРИ ================= */
+  .lamps{position:absolute;left:0;right:0;bottom:26%;height:38%;pointer-events:none;z-index:3}
+  .lamp{position:absolute;bottom:0;width:4px;height:100%}
+  .lamp .pole{
+    position:absolute;left:50%;bottom:0;transform:translateX(-50%);
+    width:3px;height:100%;background:linear-gradient(180deg,#4d6178,#263444);
+    border-radius:2px;
+  }
+  .lamp .arm{
+    position:absolute;top:0;left:50%;width:22px;height:3px;
+    background:#43566c;border-radius:2px;
+  }
+  .lamp.right .arm{transform:translateX(0)}
+  .lamp.left .arm{transform:translateX(-100%)}
+  .lamp .head{
+    position:absolute;top:-2px;width:14px;height:6px;border-radius:6px;
+    background:#d8e2ec;
+    box-shadow:0 0 8px rgba(255,235,180,.45);
+  }
+  .lamp.right .head{left:100%}
+  .lamp.left .head{right:100%}
+  .lamp .glow{
+    position:absolute;top:0;width:120px;height:120px;border-radius:50%;
+    background:radial-gradient(circle,rgba(255,230,160,.55) 0%,rgba(255,220,140,.18) 42%,transparent 70%);
+    opacity:0;transition:opacity 1.2s ease;mix-blend-mode:screen;
+  }
+  .lamp.right .glow{left:calc(100% - 54px)}
+  .lamp.left .glow{right:calc(100% - 54px)}
+  .lamp .cone{
+    position:absolute;top:2px;width:120px;height:150px;
+    background:linear-gradient(180deg,rgba(255,232,170,.34),rgba(255,225,150,.08) 55%,transparent 100%);
+    clip-path:polygon(46% 0,54% 0,100% 100%,0 100%);
+    opacity:0;transition:opacity 1.2s ease;mix-blend-mode:screen;filter:blur(1px);
+  }
+  .lamp.right .cone{left:calc(100% - 60px)}
+  .lamp.left .cone{right:calc(100% - 60px)}
+  .scene[data-tod="night"] .lamp .glow{opacity:1}
+  .scene[data-tod="night"] .lamp .cone{opacity:.85}
+  .scene[data-tod="dawn"] .lamp .glow,
+  .scene[data-tod="dusk"] .lamp .glow{opacity:.65}
+  .scene[data-tod="dawn"] .lamp .cone,
+  .scene[data-tod="dusk"] .lamp .cone{opacity:.45}
+  .scene.foggy .lamp .glow{opacity:1}
+  .scene.foggy .lamp .cone{opacity:.7}
+  .scene.city-village .lamp{opacity:.55}
+
+  /* ================= ОСТАНОВКА ================= */
+  .busstop{
+    position:absolute;bottom:26%;left:16%;width:78px;height:66px;
+    background:linear-gradient(180deg,rgba(36,54,74,.82),rgba(20,32,46,.9));
+    border:1px solid rgba(180,210,235,.22);border-radius:6px 6px 0 0;
+    box-shadow:inset 0 0 20px rgba(255,220,150,.25),0 4px 12px rgba(0,0,0,.35);
+    z-index:3;
+  }
+  .busstop::before{
+    content:'';position:absolute;left:-3px;right:-3px;top:-6px;height:8px;border-radius:5px;
+    background:linear-gradient(180deg,#fff,#d5e4f1);
+  }
+  .busstop::after{
+    content:'';position:absolute;left:8px;right:8px;top:12px;height:30px;border-radius:3px;
+    background:linear-gradient(180deg,rgba(255,236,185,.85),rgba(255,205,115,.55));
+    box-shadow:0 0 16px rgba(255,210,120,.65);
+    opacity:.75;transition:opacity 1s ease;
+  }
+  .scene[data-tod="night"] .busstop::after,
+  .scene[data-tod="dusk"] .busstop::after{opacity:1}
+  .busstop .waiting{
+    position:absolute;left:50%;bottom:0;transform:translateX(-50%);
+    width:10px;height:32px;
+  }
+  .waiting .head{
+    position:absolute;top:0;left:50%;transform:translateX(-50%);
+    width:7px;height:7px;border-radius:50%;background:#e9c8a8;
+  }
+  .waiting .hat{
+    position:absolute;top:-2px;left:50%;transform:translateX(-50%);
+    width:9px;height:5px;border-radius:5px 5px 1px 1px;background:#b23a48;
+  }
+  .waiting .coat{
+    position:absolute;top:6px;left:50%;transform:translateX(-50%);
+    width:9px;height:15px;border-radius:4px;background:#2f4a66;
+  }
+  .waiting .scarf{
+    position:absolute;top:6px;left:50%;transform:translateX(-50%);
+    width:8px;height:3px;border-radius:2px;background:#e9c46a;
+  }
+  .waiting .legs{
+    position:absolute;bottom:0;left:50%;transform:translateX(-50%);
+    width:7px;height:11px;background:linear-gradient(90deg,#222 0 42%,transparent 42% 58%,#222 58% 100%);
+    border-radius:2px;
+  }
+  .waiting .puff{
+    position:absolute;top:2px;left:-9px;width:10px;height:10px;border-radius:50%;
+    background:radial-gradient(circle,rgba(240,248,255,.65),transparent 70%);
+    filter:blur(2px);animation:breath 2.8s ease-in-out infinite;
+  }
+  @keyframes breath{
+    0%,100%{transform:translate(0,0) scale(.4);opacity:0}
+    30%{opacity:.75}
+    70%{transform:translate(-10px,-7px) scale(1.2);opacity:0}
+  }
+  .scene.city-village .busstop{opacity:.55;left:10%}
+
+  /* ================= ДОРОГА ================= */
+  .road{
+    position:absolute;left:0;right:0;bottom:9%;height:23%;
+    background:
+      linear-gradient(180deg,rgba(190,205,220,.55) 0%,rgba(130,148,168,.25) 10%,rgba(35,42,52,.95) 18%,#252c36 55%,#171c24 100%);
+    transition:background 1.5s ease;
+    overflow:hidden;z-index:4;
+  }
+  .road::before{
+    content:'';position:absolute;inset:0;
+    background:
+      repeating-linear-gradient(180deg,transparent 0 14px,rgba(220,232,244,.16) 15px 17px,transparent 18px 26px),
+      linear-gradient(90deg,rgba(220,232,244,.28),transparent 12%,transparent 88%,rgba(220,232,244,.28));
+    pointer-events:none;
+  }
+  .scene[data-tod="night"] .road{filter:brightness(.72) contrast(1.05)}
+  .road .lane{
+    position:absolute;top:48%;left:0;right:0;height:2px;
+    background:repeating-linear-gradient(90deg,rgba(240,225,170,.55) 0 26px,transparent 26px 54px);
+    opacity:.5;transform:translateY(-50%);
+  }
+  .road .sheen{
+    position:absolute;left:0;right:0;bottom:0;height:45%;
+    background:linear-gradient(180deg,transparent,rgba(200,225,255,.12) 45%,rgba(230,244,255,.22));
+    pointer-events:none;
+  }
+  .scene.city-village .road{
+    height:16%;bottom:10%;
+    background:
+      linear-gradient(180deg,rgba(230,238,246,.72) 0%,rgba(190,205,220,.45) 12%,rgba(90,102,116,.92) 24%,#5a646e 55%,#3e4650 100%);
+  }
+  .scene.city-village .road .lane{opacity:.2}
+
+  /* ================= ТРОТУАР ================= */
+  .sidewalk{
+    position:absolute;left:0;right:0;bottom:0;height:13%;
+    background:linear-gradient(180deg,#eef6fc 0%,#d4e3f0 35%,#b4c6d8 70%,#9eb2c6 100%);
+    border-radius:40% 45% 0 0 / 35px 30px 0 0;
+    box-shadow:0 -4px 10px rgba(180,205,230,.25);
+    z-index:5;
+  }
+  .sidewalk::before{
+    content:'';position:absolute;left:0;right:0;top:36%;height:34%;
+    background:
+      repeating-linear-gradient(90deg,rgba(120,145,170,.28) 0 10px,rgba(160,182,204,.22) 10px 22px),
+      linear-gradient(180deg,rgba(255,255,255,.55),rgba(190,210,228,.35));
+    filter:blur(.4px);
+  }
+  .sidewalk::after{
+    content:'';position:absolute;left:-4%;right:-4%;top:-7px;height:14px;
+    background:
+      radial-gradient(circle at 8% 70%,#fff 0 9px,transparent 10px),
+      radial-gradient(circle at 18% 55%,#f2f8fd 0 12px,transparent 13px),
+      radial-gradient(circle at 31% 75%,#fff 0 8px,transparent 9px),
+      radial-gradient(circle at 45% 50%,#eaf3fb 0 14px,transparent 15px),
+      radial-gradient(circle at 60% 72%,#fff 0 10px,transparent 11px),
+      radial-gradient(circle at 74% 58%,#f0f7fd 0 12px,transparent 13px),
+      radial-gradient(circle at 88% 72%,#fff 0 9px,transparent 10px),
+      radial-gradient(circle at 96% 60%,#e9f2fa 0 11px,transparent 12px);
+    filter:drop-shadow(0 -1px 2px rgba(160,185,210,.45));
+  }
+  .scene.city-village .sidewalk{
+    height:16%;
+    background:linear-gradient(180deg,#f8fcff 0%,#e4eef6 40%,#cfdce8 75%,#bcccd9 100%);
+    border-radius:30% 35% 0 0 / 25px 20px 0 0;
+  }
+  .scene.city-village .sidewalk::before{display:none}
+  .scene.city-village .sidewalk::after{
+    top:-5px;height:10px;
+    background:
+      radial-gradient(circle at 12% 65%,#fff 0 12px,transparent 13px),
+      radial-gradient(circle at 30% 50%,#f5fafe 0 15px,transparent 16px),
+      radial-gradient(circle at 52% 70%,#fff 0 13px,transparent 14px),
+      radial-gradient(circle at 74% 48%,#f0f7fd 0 16px,transparent 17px),
+      radial-gradient(circle at 92% 66%,#fff 0 12px,transparent 13px);
+  }
+  .scene.city-village .fence{
+    position:absolute;left:0;right:0;bottom:26%;height:18%;
+    background:repeating-linear-gradient(90deg,#8a7a65 0 3px,transparent 3px 14px);
+    border-top:2px solid #6b5d4a;
+    opacity:.85;z-index:1;
+  }
+
+  /* ================= МАШИНЫ ================= */
+  .cars{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .car{
+    position:absolute;width:72px;height:30px;
+    animation:drive linear infinite;will-change:left;
+    filter:drop-shadow(0 4px 4px rgba(0,0,0,.45));
+  }
+  .car .body{
+    position:absolute;left:0;right:0;bottom:2px;height:14px;border-radius:5px 7px 3px 3px;
+    background:var(--c,#9aa8b8);
+  }
+  .car .cabin{
+    position:absolute;left:14%;right:22%;bottom:12px;height:13px;border-radius:6px 6px 0 0;
+    background:var(--c,#9aa8b8);
+  }
+  .car .glass{
+    position:absolute;left:18%;right:26%;bottom:15px;height:8px;border-radius:3px 3px 0 0;
+    background:linear-gradient(180deg,#d7ecfb 0%,#6e93b8 70%,#3b5570 100%);
+    opacity:.9;
+  }
+  .car .snow{
+    position:absolute;left:10%;right:18%;bottom:24px;height:6px;border-radius:8px 8px 3px 3px;
+    background:linear-gradient(180deg,#ffffff,#dbe8f4);
+    box-shadow:0 1px 2px rgba(160,185,210,.6);
+  }
+  .car .wheel{
+    position:absolute;bottom:-2px;width:11px;height:11px;border-radius:50%;
+    background:#0d0f12;box-shadow:inset 0 0 0 2px #3c424a;
+  }
+  .car .wheel::after{
+    content:'';position:absolute;inset:3px;border-radius:50%;
+    background:conic-gradient(#9aa6b4 0 25%,#5d6874 0 50%,#9aa6b4 0 75%,#5d6874 0);
+    animation:spin .35s linear infinite;
+  }
+  .car .wheel.f{left:10%}
+  .car .wheel.r{right:10%}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .car .hl{
+    position:absolute;bottom:11px;width:5px;height:4px;border-radius:50%;
+    background:#fff7cf;box-shadow:0 0 8px 3px rgba(255,244,190,.85);
+  }
+  .car .beam{
+    position:absolute;bottom:8px;width:70px;height:22px;
+    background:linear-gradient(90deg,rgba(255,244,190,.5),transparent);
+    clip-path:polygon(0 35%,100% 0,100% 100%,0 65%);
+    opacity:0;transition:opacity 1s ease;filter:blur(1.5px);
+  }
+  .scene[data-tod="night"] .car .beam,
+  .scene[data-tod="dusk"] .car .beam,
+  .scene.foggy .car .beam{opacity:.75}
+  .car .tl{
+    position:absolute;bottom:11px;width:4px;height:4px;border-radius:50%;
+    background:#ff3b30;box-shadow:0 0 6px 2px rgba(255,59,48,.8);
+  }
+  .car .exhaust{
+    position:absolute;bottom:0;width:12px;height:12px;border-radius:50%;
+    background:radial-gradient(circle,rgba(235,242,248,.65),transparent 70%);
+    filter:blur(2.5px);opacity:0;animation:exhaust 1.4s ease-out infinite;
+  }
+  .car.right .hl{right:2px}
+  .car.right .beam{right:-66px;transform:scaleX(1)}
+  .car.right .tl{left:2px}
+  .car.right .exhaust{left:-8px}
+  .car.left .hl{left:2px}
+  .car.left .beam{left:-66px;transform:scaleX(-1)}
+  .car.left .tl{right:2px}
+  .car.left .exhaust{right:-8px}
+  @keyframes exhaust{
+    0%{transform:translate(0,0) scale(.4);opacity:0}
+    25%{opacity:.7}
+    100%{transform:translate(var(--ex, -12px),-12px) scale(1.9);opacity:0}
+  }
+  @keyframes driveRight{ from{left:-110px} to{left:calc(100% + 110px)} }
+  @keyframes driveLeft { from{left:calc(100% + 110px)} to{left:-110px} }
+  .car.right{animation-name:driveRight}
+  .car.left{animation-name:driveLeft}
+
+  /* ================= ПЕШЕХОДЫ ================= */
+  .people{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .person{
+    position:absolute;width:18px;height:40px;
+    animation:walk linear infinite;will-change:left;
+  }
+  .person .shadow{
+    position:absolute;left:0;right:0;bottom:-3px;height:6px;border-radius:50%;
+    background:rgba(90,120,150,.35);filter:blur(2px);
+  }
+  .person .head{
+    position:absolute;top:4px;left:50%;transform:translateX(-50%);
+    width:9px;height:9px;border-radius:50%;background:#eac7a5;z-index:2;
+  }
+  .person .hat{
+    position:absolute;top:0;left:50%;transform:translateX(-50%);
+    width:11px;height:7px;border-radius:6px 6px 2px 2px;background:var(--hat,#b23a48);z-index:3;
+  }
+  .person .hat::after{
+    content:'';position:absolute;top:-3px;left:50%;transform:translateX(-50%);
+    width:4px;height:4px;border-radius:50%;background:#f1f4f8;
+  }
+  .person .scarf{
+    position:absolute;top:11px;left:50%;transform:translateX(-50%);
+    width:10px;height:3px;border-radius:2px;background:var(--scarf,#e9c46a);z-index:2;
+  }
+  .person .coat{
+    position:absolute;top:12px;left:50%;transform:translateX(-50%);
+    width:12px;height:16px;border-radius:5px 5px 4px 4px;
+    background:var(--coat,#33506e);z-index:1;
+  }
+  .person .arm{
+    position:absolute;top:15px;width:3px;height:9px;border-radius:2px;
+    background:var(--coat,#33506e);transform-origin:top center;
+    animation:armSwing .7s ease-in-out infinite alternate;
+  }
+  .person .arm.l{left:1px}
+  .person .arm.r{right:1px;animation-delay:.35s}
+  @keyframes armSwing{from{transform:rotate(14deg)}to{transform:rotate(-16deg)}}
+  .person .leg{
+    position:absolute;top:27px;width:4px;height:12px;border-radius:2px;
+    background:#232c38;transform-origin:top center;
+    animation:legStep .65s ease-in-out infinite alternate;
+  }
+  .person .leg.l{left:36%}
+  .person .leg.r{left:52%;animation-delay:.32s}
+  @keyframes legStep{from{transform:rotate(20deg)}to{transform:rotate(-20deg)}}
+  .person .breath{
+    position:absolute;top:7px;width:9px;height:9px;border-radius:50%;
+    background:radial-gradient(circle,rgba(240,248,255,.6),transparent 70%);
+    filter:blur(2px);opacity:0;animation:walkBreath 3.2s ease-out infinite;
+  }
+  @keyframes walkBreath{
+    0%,100%{opacity:0;transform:translate(0,0) scale(.4)}
+    25%{opacity:.65}
+    70%{opacity:0;transform:translate(var(--bx,-10px),-8px) scale(1.25)}
+  }
+  @keyframes walkRight{ from{left:-50px} to{left:calc(100% + 50px)} }
+  @keyframes walkLeft { from{left:calc(100% + 50px)} to{left:-50px} }
+  .person.right{animation-name:walkRight}
+  .person.left{animation-name:walkLeft}
+
+  .person .leash{
+    position:absolute;top:22px;width:26px;height:2px;background:rgba(40,40,50,.75);
+    transform-origin:left center;border-radius:1px;
+  }
+  .person.right .leash{left:100%;transform:rotate(8deg)}
+  .person.left .leash{right:100%;transform:rotate(-8deg);transform-origin:right center}
+  .dog{position:absolute;width:20px;height:13px;bottom:4px}
+  .dog .d-body{position:absolute;left:2px;bottom:2px;width:14px;height:7px;border-radius:4px;background:#8b5e3c}
+  .dog .d-head{position:absolute;top:0;width:7px;height:7px;border-radius:50%;background:#8b5e3c}
+  .dog .d-tail{
+    position:absolute;bottom:5px;width:2px;height:7px;background:#8b5e3c;border-radius:2px;
+    transform-origin:bottom center;animation:tailWag .35s ease-in-out infinite alternate;
+  }
+  @keyframes tailWag{from{transform:rotate(-20deg)}to{transform:rotate(28deg)}}
+  .person.right .dog{left:130%}
+  .person.right .dog .d-head{right:0}
+  .person.right .dog .d-tail{left:-1px}
+  .person.left .dog{right:130%}
+  .person.left .dog .d-head{left:0}
+  .person.left .dog .d-tail{right:-1px}
+
+  .person .sled{position:absolute;bottom:0;width:24px;height:9px}
+  .person .sled::before{
+    content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;
+    background:#5a6b7c;box-shadow:0 3px 0 -1px rgba(90,107,124,.6);
+  }
+  .person .sled::after{
+    content:'';position:absolute;left:4px;right:4px;bottom:2px;height:6px;
+    background:#c94f4f;border-radius:2px 2px 0 0;
+  }
+  .person.right .sled{right:-26px}
+  .person.left .sled{left:-26px}
+
+  /* ================= ОСАДКИ ================= */
+  .rain,.snow-layer,.fog,.lightning{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .rain,.snow-layer,.fog{opacity:0;transition:opacity 1.2s ease}
+  .rain.active,.snow-layer.active,.fog.active{opacity:1}
+  .drop{
+    position:absolute;width:2px;height:16px;border-radius:2px;
+    background:linear-gradient(transparent,rgba(175,215,255,.85));
+    animation:rainFall linear infinite;
+  }
+  @keyframes rainFall{from{transform:translateY(-100vh)}to{transform:translateY(100vh)}}
+  .flake{
+    position:absolute;border-radius:50%;background:#fff;
+    box-shadow:0 0 5px rgba(255,255,255,.9);
+    animation:snowFall linear infinite;will-change:transform;
+  }
+  @keyframes snowFall{
+    0%{transform:translate(0,-10vh)}
+    50%{transform:translate(var(--drift,20px),50vh)}
+    100%{transform:translate(calc(var(--drift,20px) * -1),110vh)}
+  }
+  .fog{background:linear-gradient(180deg,rgba(220,232,242,.35),rgba(225,236,246,.72));filter:blur(2px)}
+  .lightning{background:rgba(240,248,255,.9);opacity:0}
+  .lightning.flash{animation:flash .45s ease}
+  @keyframes flash{0%{opacity:0}18%{opacity:.85}36%{opacity:0}56%{opacity:.65}100%{opacity:0}}
+  .frost{
+    position:absolute;inset:0;pointer-events:none;z-index:1;
+    box-shadow:inset 0 0 42px rgba(210,232,250,.16),inset 0 0 90px rgba(160,195,225,.12);
+  }
+
+  /* ================= UI ================= */
+  .content{
+    position:relative;z-index:2;padding:24px 26px 22px;
+    background:linear-gradient(180deg,rgba(8,18,32,.82) 0%,rgba(8,18,32,.62) 38%,rgba(8,18,32,.18) 68%,rgba(8,18,32,0) 88%);
+  }
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;font-size:13px;opacity:.9}
+  .status{display:flex;align-items:center;gap:8px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 9px #4ade80;flex:0 0 auto}
+  .dot.err{background:#f87171;box-shadow:0 0 9px #f87171}
+  .refresh-ring{
+    width:18px;height:18px;border-radius:50%;flex:0 0 auto;
+    border:2px solid rgba(255,255,255,.18);border-top-color:#8fd3ff;
+    animation:ring 10s linear infinite;
+  }
+  @keyframes ring{to{transform:rotate(360deg)}}
+  .loc{margin-bottom:14px}
+  .loc label{display:block;font-size:11px;letter-spacing:.8px;text-transform:uppercase;opacity:.6;margin-bottom:5px}
+  .loc select{
+    width:100%;padding:11px 38px 11px 14px;border-radius:13px;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(255,255,255,.10);backdrop-filter:blur(8px);
+    color:#fff;font-size:14px;font-weight:500;cursor:pointer;outline:none;
+    appearance:none;-webkit-appearance:none;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path fill='white' d='M6 9L1 4h10z'/></svg>");
+    background-repeat:no-repeat;background-position:right 14px center;
+  }
+  .loc select option{background:#16283c;color:#fff}
+  .coords{margin-top:5px;font-size:11px;opacity:.5}
+  h1{font-size:22px;font-weight:650;letter-spacing:-.2px;text-shadow:0 2px 10px rgba(0,0,0,.5);line-height:1.2}
+  .subtitle{font-size:13px;opacity:.72;margin-bottom:8px}
+  .hero{display:flex;align-items:flex-end;gap:16px;margin:4px 0 6px}
+  .temp{font-size:76px;font-weight:250;line-height:.92;letter-spacing:-3px;text-shadow:0 4px 16px rgba(0,0,0,.55)}
+  .side-info{padding-bottom:9px}
+  .feels{font-size:14px;opacity:.8;margin-bottom:3px}
+  .cond{font-size:16px;font-weight:500;text-shadow:0 1px 5px rgba(0,0,0,.45)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin:18px 0 16px}
+  .cell{
+    background:rgba(15,30,48,.42);backdrop-filter:blur(10px);
+    border:1px solid rgba(255,255,255,.14);border-radius:15px;padding:11px 13px;
+  }
+  .cell .k{font-size:10px;letter-spacing:.8px;text-transform:uppercase;opacity:.62;margin-bottom:3px}
+  .cell .v{font-size:17px;font-weight:550}
+  .error{
+    display:none;background:rgba(248,113,113,.18);border:1px solid rgba(248,113,113,.45);
+    border-radius:12px;padding:10px 13px;font-size:12.5px;margin-bottom:10px;
+  }
+  .error.show{display:block}
+  .btn{
+    width:100%;padding:10px 16px;border-radius:28px;cursor:pointer;
+    background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.2);
+    color:#fff;font-size:13.5px;font-weight:500;backdrop-filter:blur(8px);
+    transition:.2s;
+  }
+  .btn:hover{background:rgba(255,255,255,.19)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .footer{
+    display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;
+    font-size:11px;opacity:.55;margin-top:12px;padding-top:10px;
+    border-top:1px solid rgba(255,255,255,.1);
+  }
+  .footer a{color:#9ed0ff;text-decoration:none}
+  .footer a:hover{text-decoration:underline}
+  @media (max-width:560px){
+    .card{min-height:680px}
+    .content{padding:18px 18px 16px}
+    .temp{font-size:62px}
+    .city{height:44%}
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="scene" id="scene" data-tod="day">
+    <div class="sky"></div>
+    <div class="stars" id="stars"></div>
+    <div class="celestial"></div>
+    <div class="clouds" id="clouds"></div>
+
+    <div class="city" id="cityContainer">
+
+      <!-- КРАСНОЯРСК: Часовня Параскевы Пятницы + Коммунальный мост -->
+      <div class="landmark landmark-kras">
+        <svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMax meet">
+          <path d="M0,200 L0,165 Q70,115 160,105 Q200,100 240,105 Q330,115 400,165 L400,200 Z" fill="var(--silhouette)"/>
+          <path d="M0,165 Q70,115 160,105 Q200,100 240,105 Q330,115 400,165 L400,178 Q330,128 240,118 Q200,113 160,118 Q70,128 0,178 Z" fill="var(--snow)" opacity="0.55"/>
+          <line x1="200" y1="5" x2="200" y2="22" stroke="var(--silhouette)" stroke-width="2"/>
+          <line x1="193" y1="12" x2="207" y2="12" stroke="var(--silhouette)" stroke-width="2"/>
+          <ellipse cx="200" cy="24" rx="5" ry="7" fill="var(--silhouette)"/>
+          <polygon points="200,28 218,60 182,60" fill="var(--silhouette)"/>
+          <rect x="184" y="60" width="32" height="22" fill="var(--silhouette)"/>
+          <rect x="176" y="82" width="48" height="34" fill="var(--silhouette)"/>
+          <rect x="180" y="82" width="2" height="34" fill="var(--snow)" opacity="0.15"/>
+          <rect x="192" y="82" width="2" height="34" fill="var(--snow)" opacity="0.15"/>
+          <rect x="206" y="82" width="2" height="34" fill="var(--snow)" opacity="0.15"/>
+          <rect x="218" y="82" width="2" height="34" fill="var(--snow)" opacity="0.15"/>
+          <rect x="186" y="70" width="5" height="8" fill="var(--window)"/>
+          <rect x="209" y="70" width="5" height="8" fill="var(--window)"/>
+          <rect x="195" y="92" width="4" height="10" fill="var(--window)"/>
+          <rect x="201" y="92" width="4" height="10" fill="var(--window)"/>
+          <path d="M200,28 L218,60 L200,56 L182,60 Z" fill="var(--snow)" opacity="0.4"/>
+          <g>
+            <rect x="0" y="182" width="180" height="6" fill="var(--silhouette)"/>
+            <path d="M0,182 Q22,157 44,182" stroke="var(--silhouette)" stroke-width="4" fill="none"/>
+            <path d="M44,182 Q67,157 90,182" stroke="var(--silhouette)" stroke-width="4" fill="none"/>
+            <path d="M90,182 Q112,157 135,182" stroke="var(--silhouette)" stroke-width="4" fill="none"/>
+            <path d="M135,182 Q157,157 180,182" stroke="var(--silhouette)" stroke-width="4" fill="none"/>
+          </g>
+        </svg>
+      </div>
+
+      <!-- САНКТ-ПЕТЕРБУРГ: Исаакиевский собор + шпиль Адмиралтейства -->
+      <div class="landmark landmark-spb">
+        <svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMax meet">
+          <g>
+            <rect x="34" y="120" width="8" height="80" fill="var(--silhouette)"/>
+            <polygon points="38,20 42,120 34,120" fill="var(--silhouette)"/>
+            <path d="M34,22 L42,22 L40,18 L36,18 Z" fill="var(--silhouette)"/>
+            <line x1="38" y1="18" x2="38" y2="10" stroke="var(--silhouette)" stroke-width="1"/>
+          </g>
+          <rect x="70" y="150" width="260" height="50" fill="var(--silhouette)"/>
+          <rect x="70" y="128" width="60" height="22" fill="var(--silhouette)"/>
+          <rect x="270" y="128" width="60" height="22" fill="var(--silhouette)"/>
+          <g fill="var(--snow)" opacity="0.15">
+            <rect x="72" y="130" width="2" height="20"/>
+            <rect x="82" y="130" width="2" height="20"/>
+            <rect x="92" y="130" width="2" height="20"/>
+            <rect x="102" y="130" width="2" height="20"/>
+            <rect x="112" y="130" width="2" height="20"/>
+            <rect x="122" y="130" width="2" height="20"/>
+            <rect x="272" y="130" width="2" height="20"/>
+            <rect x="282" y="130" width="2" height="20"/>
+            <rect x="292" y="130" width="2" height="20"/>
+            <rect x="302" y="130" width="2" height="20"/>
+            <rect x="312" y="130" width="2" height="20"/>
+            <rect x="322" y="130" width="2" height="20"/>
+          </g>
+          <rect x="140" y="75" width="120" height="75" fill="var(--silhouette)"/>
+          <g fill="var(--window)">
+            <rect x="150" y="90" width="6" height="14"/>
+            <rect x="166" y="90" width="6" height="14"/>
+            <rect x="182" y="90" width="6" height="14"/>
+            <rect x="198" y="90" width="6" height="14"/>
+            <rect x="214" y="90" width="6" height="14"/>
+            <rect x="230" y="90" width="6" height="14"/>
+            <rect x="246" y="90" width="6" height="14"/>
+          </g>
+          <path d="M140,75 Q200,5 260,75 Z" fill="var(--silhouette)"/>
+          <rect x="193" y="12" width="14" height="30" fill="var(--silhouette)"/>
+          <ellipse cx="200" cy="12" rx="9" ry="6" fill="var(--silhouette)"/>
+          <line x1="200" y1="0" x2="200" y2="12" stroke="var(--silhouette)" stroke-width="2"/>
+          <line x1="194" y1="5" x2="206" y2="5" stroke="var(--silhouette)" stroke-width="2"/>
+          <ellipse cx="100" cy="120" rx="16" ry="12" fill="var(--silhouette)"/>
+          <rect x="94" y="120" width="12" height="24" fill="var(--silhouette)"/>
+          <ellipse cx="300" cy="120" rx="16" ry="12" fill="var(--silhouette)"/>
+          <rect x="294" y="120" width="12" height="24" fill="var(--silhouette)"/>
+          <path d="M140,75 Q200,5 260,75 Q200,20 140,75 Z" fill="var(--snow)" opacity="0.35"/>
+          <ellipse cx="100" cy="115" rx="10" ry="6" fill="var(--snow)" opacity="0.4"/>
+          <ellipse cx="300" cy="115" rx="10" ry="6" fill="var(--snow)" opacity="0.4"/>
+        </svg>
+      </div>
+
+      <!-- ИЛАНСКИЙ: Водонапорная башня + вокзал + столбы -->
+      <div class="landmark landmark-village">
+        <svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMax meet">
+          <g stroke="var(--silhouette)" fill="none" opacity="0.55">
+            <path d="M10,35 Q90,65 170,40" stroke-width="1"/>
+            <path d="M10,50 Q90,80 170,55" stroke-width="1"/>
+            <rect x="9" y="30" width="2" height="170" fill="var(--silhouette)"/>
+            <rect x="169" y="35" width="2" height="165" fill="var(--silhouette)"/>
+            <rect x="5" y="32" width="10" height="1.5" fill="var(--silhouette)"/>
+            <rect x="165" y="37" width="10" height="1.5" fill="var(--silhouette)"/>
+          </g>
+          <g transform="translate(280, 0)">
+            <rect x="-20" y="130" width="3" height="70" fill="var(--silhouette)"/>
+            <rect x="17" y="130" width="3" height="70" fill="var(--silhouette)"/>
+            <rect x="-1.5" y="130" width="3" height="70" fill="var(--silhouette)"/>
+            <line x1="-20" y1="150" x2="20" y2="150" stroke="var(--silhouette)" stroke-width="2"/>
+            <line x1="-20" y1="170" x2="20" y2="170" stroke="var(--silhouette)" stroke-width="2"/>
+            <line x1="-20" y1="150" x2="20" y2="170" stroke="var(--silhouette)" stroke-width="1.5" opacity="0.7"/>
+            <line x1="-20" y1="170" x2="20" y2="150" stroke="var(--silhouette)" stroke-width="1.5" opacity="0.7"/>
+            <rect x="-26" y="80" width="52" height="50" fill="var(--silhouette)"/>
+            <polygon points="0,45 30,80 -30,80" fill="var(--silhouette)"/>
+            <line x1="0" y1="30" x2="0" y2="45" stroke="var(--silhouette)" stroke-width="2"/>
+            <line x1="-26" y1="90" x2="26" y2="90" stroke="var(--snow)" stroke-width="1" opacity="0.4"/>
+            <line x1="-26" y1="120" x2="26" y2="120" stroke="var(--snow)" stroke-width="1" opacity="0.4"/>
+            <rect x="-4" y="95" width="8" height="14" fill="var(--window)"/>
+            <polygon points="0,45 30,80 0,75 -30,80" fill="var(--snow)" opacity="0.4"/>
+          </g>
+          <g transform="translate(50, 100)">
+            <rect x="0" y="10" width="120" height="60" fill="var(--silhouette)"/>
+            <polygon points="60,-25 130,10 -10,10" fill="var(--silhouette)"/>
+            <rect x="48" y="-55" width="24" height="35" fill="var(--silhouette)"/>
+            <path d="M48,-55 Q60,-80 72,-55 Z" fill="var(--silhouette)"/>
+            <circle cx="60" cy="-40" r="8" fill="var(--snow)" opacity="0.6"/>
+            <line x1="60" y1="-40" x2="60" y2="-46" stroke="var(--silhouette)" stroke-width="1.5"/>
+            <line x1="60" y1="-40" x2="65" y2="-38" stroke="var(--silhouette)" stroke-width="1.5"/>
+            <g fill="var(--window)">
+              <rect x="10" y="30" width="14" height="22"/>
+              <rect x="30" y="30" width="14" height="22"/>
+              <rect x="76" y="30" width="14" height="22"/>
+              <rect x="96" y="30" width="14" height="22"/>
+            </g>
+            <rect x="50" y="45" width="20" height="25" fill="var(--silhouette)"/>
+            <polygon points="60,-25 130,10 60,5 -10,10" fill="var(--snow)" opacity="0.35"/>
+          </g>
+          <g fill="var(--silhouette)" opacity="0.4">
+            <rect x="0" y="160" width="200" height="40"/>
+            <line x1="0" y1="175" x2="200" y2="175" stroke="var(--snow)" stroke-width="1" opacity="0.4"/>
+          </g>
+        </svg>
+      </div>
+
+      <div class="buildings" id="buildings"></div>
+      <div class="trees" id="trees"></div>
+      <div class="lamps" id="lamps"></div>
+      <div class="busstop">
+        <div class="waiting">
+          <div class="puff"></div>
+          <div class="hat"></div>
+          <div class="head"></div>
+          <div class="coat"></div>
+          <div class="scarf"></div>
+          <div class="legs"></div>
+        </div>
+      </div>
+      <div class="road" id="road">
+        <div class="lane"></div>
+        <div class="sheen"></div>
+        <div class="cars" id="cars"></div>
+      </div>
+      <div class="sidewalk" id="sidewalk">
+        <div class="people" id="people"></div>
+      </div>
+    </div>
+
+    <div class="haze"></div>
+    <div class="rain" id="rain"></div>
+    <div class="snow-layer" id="snowLayer"></div>
+    <div class="fog" id="fog"></div>
+    <div class="lightning" id="lightning"></div>
+    <div class="vignette"></div>
+  </div>
+  <div class="frost"></div>
+
+  <div class="content">
+    <div class="topbar">
+      <div class="status">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Open-Meteo · зимняя улица</span>
+      </div>
+      <div class="refresh-ring" title="Автообновление каждые 10 секунд"></div>
+    </div>
+
+    <div class="loc">
+      <label for="locationSelect">Адрес</label>
+      <select id="locationSelect"></select>
+      <div class="coords" id="coordsDisplay">—</div>
+    </div>
+
+    <h1 id="locName">ул. Линейная, 97, Красноярск</h1>
+    <div class="subtitle" id="locSubtitle">Октябрьский район</div>
+
+    <div class="error" id="errorBox"></div>
+
+    <div class="hero">
+      <div class="temp" id="temp">—</div>
+      <div class="side-info">
+        <div class="feels" id="feels">ощущается —</div>
+        <div class="cond" id="condition">Загрузка…</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="cell"><div class="k">Влажность</div><div class="v" id="humidity">—</div></div>
+      <div class="cell"><div class="k">Ветер</div><div class="v" id="wind">—</div></div>
+      <div class="cell"><div class="k">Давление</div><div class="v" id="pressure">—</div></div>
+      <div class="cell"><div class="k">Осадки</div><div class="v" id="precip">—</div></div>
+    </div>
+
+    <button class="btn" id="refreshBtn">↻ Обновить данные</button>
+
+    <div class="footer">
+      <span>Источник: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a></span>
+      <span id="updateTime">—</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ============================================================
+  // АДРЕСА (Красноярск, Санкт-Петербург, Иланский)
+  // ============================================================
+  const LOCATIONS = [
+    {
+      id: 'lineynaya',
+      name: 'ул. Линейная, 97, Красноярск',
+      subtitle: 'Октябрьский район',
+      lat: 56.0256, lon: 92.8473,
+      style: 'city-krasnoyarsk'
+    },
+    {
+      id: 'chernyshevskogo',
+      name: 'ул. Чернышевского, 104, Красноярск',
+      subtitle: 'Железнодорожный район',
+      lat: 56.0160, lon: 92.8500,
+      style: 'city-krasnoyarsk'
+    },
+    {
+      id: 'kirenskogo',
+      name: 'ул. Киренского, 87б, Красноярск',
+      subtitle: 'Октябрьский район',
+      lat: 56.0350, lon: 92.7950,
+      style: 'city-krasnoyarsk'
+    },
+    {
+      id: 'kalinina',
+      name: 'ул. Калинина, 75Е, Красноярск',
+      subtitle: 'Свердловский район',
+      lat: 56.0340, lon: 92.9270,
+      style: 'city-krasnoyarsk'
+    },
+    {
+      id: 'chudovskaya',
+      name: 'ул. Чудовская, 14 к2, Санкт-Петербург',
+      subtitle: 'Пушкинский район',
+      lat: 59.813545, lon: 30.358520,
+      style: 'city-spb'
+    },
+    {
+      id: 'ilanskiy-profsoyuz',
+      name: 'ул. Профсоюзная, 21, Иланский',
+      subtitle: 'Красноярский край',
+      lat: 56.2410, lon: 96.0714,
+      style: 'city-village'
+    },
+    {
+      id: 'ilanskiy-vostochnaya',
+      name: 'ул. Восточная, 25, Иланский',
+      subtitle: 'Красноярский край',
+      lat: 56.2425, lon: 96.0760,
+      style: 'city-village'
+    }
+  ];
+
+  const $ = id => document.getElementById(id);
+  const el = {
+    scene: $('scene'), stars: $('stars'), clouds: $('clouds'),
+    buildings: $('buildings'), trees: $('trees'), lamps: $('lamps'),
+    cars: $('cars'), people: $('people'),
+    rain: $('rain'), snowLayer: $('snowLayer'), fog: $('fog'), lightning: $('lightning'),
+    statusDot: $('statusDot'), statusText: $('statusText'),
+    locationSelect: $('locationSelect'), coords: $('coordsDisplay'),
+    locName: $('locName'), locSubtitle: $('locSubtitle'),
+    error: $('errorBox'), temp: $('temp'), feels: $('feels'), condition: $('condition'),
+    humidity: $('humidity'), wind: $('wind'), pressure: $('pressure'), precip: $('precip'),
+    updateTime: $('updateTime'), refreshBtn: $('refreshBtn'),
+    cityContainer: $('cityContainer')
+  };
+
+  let current = LOCATIONS[0];
+  let loading = false;
+  let lastWeather = null;
+
+  const rnd = (a,b) => a + Math.random()*(b-a);
+  const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+
+  function initSelect(){
+    el.locationSelect.innerHTML = '';
+    LOCATIONS.forEach(l => {
+      const o = document.createElement('option');
+      o.value = l.id;
+      o.textContent = l.name;
+      el.locationSelect.appendChild(o);
+    });
+    el.locationSelect.value = current.id;
+  }
+
+  /* ---------- Генерация города ---------- */
+  function buildCity(){
+    el.stars.innerHTML = '';
+    for(let i=0;i<70;i++){
+      const s = document.createElement('div');
+      s.className='star';
+      s.style.left = rnd(0,100)+'%';
+      s.style.top = rnd(0,55)+'%';
+      s.style.animationDuration = rnd(1.6,4.5)+'s';
+      s.style.animationDelay = rnd(0,4)+'s';
+      el.stars.appendChild(s);
+    }
+
+    el.buildings.innerHTML = '';
+    let widths;
+    if (current.style === 'city-spb') {
+      widths = [42, 50, 36, 54, 44, 38, 48, 42, 46];
+    } else if (current.style === 'city-village') {
+      widths = [46, 40, 52, 44, 50, 38, 48, 42];
+    } else {
+      widths = [40, 46, 34, 52, 42, 36, 48, 38, 44];
+    }
+    widths.forEach(w=>{
+      const b = document.createElement('div');
+      b.className='building';
+      const h =
+        current.style === 'city-spb' ? rnd(38, 62) :
+        current.style === 'city-village' ? rnd(32, 56) :
+        rnd(42, 72);
+      b.style.width = w+'px';
+      b.style.height = h+'%';
+      const cols = Math.max(1, Math.floor((w-10)/11));
+      const rows = Math.max(2, Math.floor(h/13));
+      for(let r=0;r<rows;r++){
+        for(let c=0;c<cols;c++){
+          const win = document.createElement('div');
+          win.className = 'win';
+          const litChance = Math.random();
+          if (Math.random() < 0.62) win.classList.add('lit');
+          if (Math.random() < 0.18) win.classList.add('cool');
+          if (litChance < 0.38) win.classList.add('off');
+          win.style.left = (6 + c*11) + 'px';
+          win.style.top = (8 + r*13) + 'px';
+          b.appendChild(win);
+        }
+      }
+      if (current.style === 'city-village') {
+        const ch = document.createElement('div');
+        ch.className = 'chimney';
+        b.appendChild(ch);
+      }
+      el.buildings.appendChild(b);
+    });
+
+    // Деревья
+    el.trees.innerHTML = '';
+    const layout = ['spruce','bare','spruce','bare','spruce','bare'];
+    layout.forEach((type)=>{
+      if(type==='spruce'){
+        const s = document.createElement('div');
+        s.className='spruce';
+        s.style.height = rnd(78,100)+'%';
+        s.innerHTML = '<span class="trunk"></span><i class="t1"></i><i class="t2"></i><i class="t3"></i>';
+        el.trees.appendChild(s);
+      }else{
+        const b = document.createElement('div');
+        b.className='bare';
+        b.style.height = rnd(66,86)+'%';
+        b.innerHTML = '<span class="stem"></span><span class="br" style="left:46%;bottom:35%;transform:rotate(-28deg)"></span>'
+          + '<span class="br" style="left:52%;bottom:48%;transform:rotate(32deg)"></span>'
+          + '<span class="br" style="left:48%;bottom:62%;transform:rotate(-18deg)"></span>'
+          + '<span class="snowcap"></span>';
+        el.trees.appendChild(b);
+      }
+    });
+
+    // Фонари
+    el.lamps.innerHTML = '';
+    if (current.style !== 'city-village') {
+      [ {left:8, side:'right'}, {left:33, side:'left'}, {left:58, side:'right'}, {left:84, side:'left'} ].forEach(cfg=>{
+        const l = document.createElement('div');
+        l.className = 'lamp '+cfg.side;
+        l.style.left = cfg.left+'%';
+        l.innerHTML = '<span class="pole"></span><span class="arm"></span><span class="head"></span>'
+          + '<span class="glow"></span><span class="cone"></span>';
+        el.lamps.appendChild(l);
+      });
+    }
+
+    // Забор для частного сектора
+    const oldFence = el.cityContainer.querySelector('.fence');
+    if (current.style === 'city-village') {
+      if (!oldFence) {
+        const fence = document.createElement('div');
+        fence.className = 'fence';
+        el.cityContainer.appendChild(fence);
+      }
+    } else if (oldFence) {
+      oldFence.remove();
+    }
+
+    buildTraffic();
+  }
+
+  /* ---------- Машины ---------- */
+  const CAR_COLORS = ['#d9dee3','#9aa6b2','#495867','#7f8c9b','#a63d40','#2f4858','#c0c7ce','#5c6b7a','#e5e9ed'];
+  function makeCar(){
+    const c = document.createElement('div');
+    const dir = Math.random() < 0.5 ? 'right' : 'left';
+    c.className = 'car '+dir;
+    c.style.setProperty('--c', pick(CAR_COLORS));
+    const dur = current.style === 'city-village' ? rnd(12, 20) : rnd(6.5, 12);
+    c.style.animationDuration = dur+'s';
+    c.style.animationDelay = (-rnd(0, dur))+'s';
+    c.style.bottom = dir==='right' ? '18%' : '48%';
+    c.style.opacity = dir==='right' ? '0.97' : '0.9';
+    c.style.setProperty('--ex', dir==='right' ? '-12px' : '12px');
+    c.innerHTML = `
+      <div class="exhaust"></div>
+      <div class="cabin"></div>
+      <div class="body"></div>
+      <div class="glass"></div>
+      <div class="snow"></div>
+      <div class="wheel f"></div>
+      <div class="wheel r"></div>
+      <div class="hl"></div>
+      <div class="beam"></div>
+      <div class="tl"></div>
+    `;
+    return c;
+  }
+  function buildTraffic(){
+    el.cars.innerHTML = '';
+    const count = current.style === 'city-village' ? 3 : 6;
+    for(let i=0;i<count;i++) el.cars.appendChild(makeCar());
+  }
+
+  /* ---------- Пешеходы ---------- */
+  const COATS = ['#2f4a66','#7a2e3a','#3e5c4b','#4a4e69','#805e3c','#274156','#6b2d5c'];
+  const HATS  = ['#b23a48','#2f4858','#e9c46a','#6b705c','#d1495b','#3d5a80'];
+  const SCARFS= ['#e9c46a','#f4a261','#e76f51','#8ab17d','#d62828','#a8dadc'];
+
+  function makePerson(kind){
+    const p = document.createElement('div');
+    const dir = Math.random()<0.5 ? 'right' : 'left';
+    p.className = 'person '+dir;
+    const dur = rnd(22, 40);
+    p.style.animationDuration = dur+'s';
+    p.style.animationDelay = (-rnd(0, dur))+'s';
+    p.style.bottom = rnd(0, 3)+'%';
+    p.style.setProperty('--coat', pick(COATS));
+    p.style.setProperty('--hat', pick(HATS));
+    p.style.setProperty('--scarf', pick(SCARFS));
+    p.style.setProperty('--bx', dir==='right' ? '-11px' : '11px');
+
+    let extra = '';
+    if(kind==='dog'){
+      extra = `<span class="leash"></span>
+        <div class="dog">
+          <div class="d-tail"></div>
+          <div class="d-body"></div>
+          <div class="d-head"></div>
+        </div>`;
+    } else if(kind==='sled'){
+      extra = `<div class="sled"></div>`;
+    }
+
+    p.innerHTML = `
+      <div class="shadow"></div>
+      <div class="breath"></div>
+      <div class="hat"></div>
+      <div class="head"></div>
+      <div class="scarf"></div>
+      <div class="coat"></div>
+      <div class="arm l"></div>
+      <div class="arm r"></div>
+      <div class="leg l"></div>
+      <div class="leg r"></div>
+      ${extra}
+    `;
+    return p;
+  }
+  function buildPeople(){
+    el.people.innerHTML = '';
+    let kinds;
+    if (current.style === 'city-village') {
+      kinds = ['normal','dog','sled','sled','normal','normal'];
+    } else if (current.style === 'city-spb') {
+      kinds = ['normal','normal','normal','dog','normal'];
+    } else {
+      kinds = ['normal','dog','sled','normal','normal'];
+    }
+    kinds.forEach(kind => el.people.appendChild(makePerson(kind)));
+  }
+
+  /* ---------- Облака ---------- */
+  function buildClouds(count){
+    el.clouds.innerHTML = '';
+    for(let i=0;i<count;i++){
+      const c = document.createElement('div');
+      c.className='cloud';
+      const w = rnd(80,170);
+      c.style.width = w+'px';
+      c.style.height = (w*.38)+'px';
+      c.style.top = rnd(4,34)+'%';
+      c.style.opacity = rnd(0.45,0.82);
+      c.style.animationDuration = rnd(28,55)+'s';
+      c.style.animationDelay = (-rnd(0,30))+'s';
+      el.clouds.appendChild(c);
+    }
+  }
+
+  /* ---------- Снег ---------- */
+  function buildSnow(density, windSpeed){
+    el.snowLayer.innerHTML = '';
+    if(density <= 0.02) return;
+    const farCount = Math.round(70 * density);
+    const nearCount = Math.round(34 * density);
+    const drift = Math.max(12, Math.min(80, 14 + windSpeed * 7));
+    for(let i=0;i<farCount;i++){
+      const f = document.createElement('div');
+      f.className='flake';
+      const size = rnd(1.6, 3.1);
+      f.style.width = size+'px';
+      f.style.height = size+'px';
+      f.style.left = rnd(0,100)+'%';
+      f.style.opacity = rnd(0.45,0.85);
+      f.style.setProperty('--drift', (drift*rnd(0.6,1.2))+'px');
+      f.style.animationDuration = rnd(7,13)+'s';
+      f.style.animationDelay = (-rnd(0,10))+'s';
+      el.snowLayer.appendChild(f);
+    }
+    for(let i=0;i<nearCount;i++){
+      const f = document.createElement('div');
+      f.className='flake';
+      const size = rnd(3.6, 6.4);
+      f.style.width = size+'px';
+      f.style.height = size+'px';
+      f.style.left = rnd(0,100)+'%';
+      f.style.opacity = rnd(0.75,1);
+      f.style.filter = 'blur(0.6px)';
+      f.style.setProperty('--drift', (drift*rnd(1.0,1.6))+'px');
+      f.style.animationDuration = rnd(4,8)+'s';
+      f.style.animationDelay = (-rnd(0,8))+'s';
+      el.snowLayer.appendChild(f);
+    }
+  }
+
+  /* ---------- Дождь ---------- */
+  function buildRain(density){
+    el.rain.innerHTML = '';
+    const count = Math.round(55 * density);
+    for(let i=0;i<count;i++){
+      const d = document.createElement('div');
+      d.className='drop';
+      d.style.left = rnd(0,100)+'%';
+      d.style.animationDuration = rnd(0.55,1.1)+'s';
+      d.style.animationDelay = (-rnd(0,1))+'s';
+      el.rain.appendChild(d);
+    }
+  }
+
+  function timeOfDay(isDay, hour){
+    if (typeof isDay === 'number') return isDay ? 'day' : 'night';
+    if (hour >= 5 && hour < 8) return 'dawn';
+    if (hour >= 8 && hour < 17) return 'day';
+    if (hour >= 17 && hour < 21) return 'dusk';
+    return 'night';
+  }
+
+  /* ---------- Применение сцены ---------- */
+  function applyWeatherScene(w){
+    const code = w.weatherCode ?? 3;
+    const temp = w.temp ?? -5;
+    const wind = w.windSpeed ?? 0;
+    const isSnowCode = [71,73,75,77,85,86].includes(code);
+    const isRainCode = [51,53,55,61,63,65,80,81,82].includes(code);
+    const isThunder  = [95,96,99].includes(code);
+    const isFogCode  = [45,48].includes(code);
+    const isClear    = [0,1].includes(code);
+    const isCloudy   = [2,3].includes(code);
+
+    const month = new Date().getMonth();
+    const climatWinter = [10,11,0,1,2].includes(month);
+    const winterGround = temp <= 1.5 || climatWinter || isSnowCode;
+
+    el.scene.classList.remove('city-krasnoyarsk','city-spb','city-village');
+    el.scene.classList.add(current.style);
+
+    el.scene.classList.toggle('foggy', isFogCode);
+    el.scene.classList.toggle('snowy', isSnowCode || winterGround);
+
+    el.scene.dataset.tod = timeOfDay(w.isDay, new Date().getHours());
+
+    const cloudCount = isClear ? 1 : (code === 2 ? 3 : 5);
+    if (el.clouds.children.length !== cloudCount) buildClouds(cloudCount);
+
+    const rainActive = (isRainCode || isThunder) && temp > 0.5 && !isSnowCode;
+    el.rain.classList.toggle('active', rainActive);
+    if (rainActive) buildRain(isThunder ? 1.2 : 0.75);
+
+    let snowDensity = 0;
+    if (isSnowCode) {
+      snowDensity = code === 75 || code === 86 ? 1.0 : code === 73 || code === 85 ? 0.75 : 0.5;
+    } else if (winterGround && !rainActive) {
+      snowDensity = isClear ? 0.12 : isCloudy ? 0.22 : 0.16;
+    }
+    if (temp < -18 && isClear) snowDensity = 0.06;
+
+    if (current.style === 'city-village') snowDensity = Math.min(1, snowDensity + 0.15);
+    if (current.style === 'city-spb')     snowDensity = Math.min(1, snowDensity + 0.08);
+
+    el.snowLayer.classList.toggle('active', snowDensity > 0.01);
+    buildSnow(snowDensity, wind);
+    el.fog.classList.toggle('active', isFogCode);
+
+    if (isThunder && !el.lightning._timer) {
+      el.lightning._timer = setInterval(()=>{
+        el.lightning.classList.remove('flash');
+        void el.lightning.offsetWidth;
+        el.lightning.classList.add('flash');
+      }, rnd(3800, 6800));
+    } else if (!isThunder && el.lightning._timer) {
+      clearInterval(el.lightning._timer);
+      el.lightning._timer = null;
+      el.lightning.classList.remove('flash');
+    }
+
+    const cold = temp <= 2;
+    document.querySelectorAll('.car').forEach(c=>{
+      const ex = c.querySelector('.exhaust');
+      if(ex) ex.style.display = cold ? '' : 'none';
+    });
+  }
+
+  /* ---------- Open-Meteo ---------- */
+  async function fetchWeather(lat, lon){
+    const url = 'https://api.open-meteo.com/v1/forecast?'
+      + `latitude=${lat}&longitude=${lon}`
+      + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,'
+      + 'precipitation,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,is_day'
+      + '&timezone=auto';
+    const ctrl = new AbortController();
+    const t = setTimeout(()=>ctrl.abort(), 8000);
+    try {
+      const resp = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+      if(!resp.ok) throw new Error('HTTP '+resp.status);
+      const data = await resp.json();
+      const cur = data.current;
+      if(!cur) throw new Error('Нет текущих данных');
+      return cur;
+    } finally { clearTimeout(t); }
+  }
+
+  const WMO = {
+    0:'Ясно',1:'Преимущественно ясно',2:'Переменная облачность',3:'Пасмурно',
+    45:'Туман',48:'Туман с изморозью',
+    51:'Морось слабая',53:'Морось умеренная',55:'Морось сильная',
+    61:'Дождь слабый',63:'Дождь умеренный',65:'Дождь сильный',
+    71:'Снег слабый',73:'Снег умеренный',75:'Снег сильный',77:'Снежные зёрна',
+    80:'Ливень слабый',81:'Ливень умеренный',82:'Ливень сильный',
+    85:'Снегопад слабый',86:'Снегопад сильный',
+    95:'Гроза',96:'Гроза с градом',99:'Гроза с сильным градом'
+  };
+  function windDir(deg){ return ['С','СВ','В','ЮВ','Ю','ЮЗ','З','СЗ'][Math.round(deg/45)%8]; }
+  const hPaToMm = v => v * 0.750062;
+  const fmtTime = d => d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+  function render(cur){
+    const code = cur.weather_code;
+    const temp = cur.temperature_2m;
+    el.temp.textContent = temp != null ? Math.round(temp)+'°' : '—';
+    el.feels.textContent = cur.apparent_temperature != null
+      ? 'ощущается '+Math.round(cur.apparent_temperature)+'°' : 'ощущается —';
+    el.condition.textContent = WMO[code] || ('Код '+code);
+    el.humidity.textContent = cur.relative_humidity_2m != null ? Math.round(cur.relative_humidity_2m)+'%' : '—';
+    el.wind.textContent = cur.wind_speed_10m != null
+      ? cur.wind_speed_10m+' м/с, '+windDir(cur.wind_direction_10m) : '—';
+    el.pressure.textContent = cur.surface_pressure != null
+      ? Math.round(hPaToMm(cur.surface_pressure))+' мм рт. ст.' : '—';
+    el.precip.textContent = cur.precipitation != null ? cur.precipitation+' мм' : '—';
+    el.updateTime.textContent = 'Обновлено: '+fmtTime(new Date());
+
+    lastWeather = { temp, weatherCode: code, windSpeed: cur.wind_speed_10m || 0, isDay: cur.is_day };
+    applyWeatherScene(lastWeather);
+  }
+
+  function setStatus(ok, text){
+    el.statusDot.className = 'dot' + (ok ? '' : ' err');
+    el.statusText.textContent = text;
+  }
+  function showError(msg){ el.error.textContent = msg; el.error.classList.add('show'); }
+  function hideError(){ el.error.classList.remove('show'); }
+
+  async function load(){
+    if(loading) return;
+    loading = true;
+    el.refreshBtn.disabled = true;
+    hideError();
+    try{
+      const cur = await fetchWeather(current.lat, current.lon);
+      render(cur);
+      setStatus(true, `Open-Meteo · ${current.name}`);
+    }catch(err){
+      console.error(err);
+      setStatus(false, 'Ошибка загрузки');
+      showError('Не удалось получить погоду: '+err.message+'. Проверьте подключение к интернету.');
+      if(!lastWeather) el.condition.textContent = 'Нет данных';
+    }finally{
+      loading = false;
+      el.refreshBtn.disabled = false;
+    }
+  }
+
+  function setLocation(id){
+    const loc = LOCATIONS.find(l=>l.id===id);
+    if(!loc) return;
+    current = loc;
+    el.locName.textContent = loc.name;
+    el.locSubtitle.textContent = loc.subtitle;
+    el.coords.textContent = `Координаты: ${loc.lat.toFixed(4)}, ${loc.lon.toFixed(4)}`;
+    el.condition.textContent = 'Загрузка…';
+    buildCity();
+    buildPeople();
+    load();
+  }
+
+  /* ---------- Инициализация ---------- */
+  initSelect();
+  buildCity();
+  buildPeople();
+
+  el.locName.textContent = current.name;
+  el.locSubtitle.textContent = current.subtitle;
+  el.coords.textContent = `Координаты: ${current.lat.toFixed(4)}, ${current.lon.toFixed(4)}`;
+
+  el.locationSelect.addEventListener('change', e => setLocation(e.target.value));
+  el.refreshBtn.addEventListener('click', load);
+
+  load();
+  setInterval(load, 10000);
+})();
+</script>
+</body>
+</html>

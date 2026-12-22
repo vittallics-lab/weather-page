@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Погода · Зимняя улица</title>
+<link rel="icon" href="data:,">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{
@@ -954,13 +955,20 @@
   'use strict';
 
   // ============================================================
-  // АДРЕСА (Красноярск, Санкт-Петербург, Иланский)
+  // АДРЕСА
   // ============================================================
   const LOCATIONS = [
     {
       id: 'lineynaya',
       name: 'ул. Линейная, 97, Красноярск',
       subtitle: 'Октябрьский район',
+      lat: 56.0256, lon: 92.8473,
+      style: 'city-krasnoyarsk'
+    },
+    {
+      id: 'esp32',
+      name: 'ESP32 — ул. Линейная, 97, Красноярск',
+      subtitle: 'Датчик BME280 (физические данные)',
       lat: 56.0256, lon: 92.8473,
       style: 'city-krasnoyarsk',
       hasSensor: true
@@ -1013,7 +1021,7 @@
   // GOOGLE SHEETS CSV (данные с ESP32-S3)
   // ============================================================
   const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTjgjKXJbUtN6QEL-Owjo20qQ_im6q2NMyp1XiGhgfarPTC0K_jUTNB25xfKOGTHJ-G8lV6ZXvwuekJ/pub?gid=0&single=true&output=csv';
-  const CSV_CACHE_MS = 5 * 60 * 1000; // кэш 5 минут (по ограничениям Google)
+  const CSV_CACHE_MS = 5 * 60 * 1000; // кэш 5 минут
   let csvCache = { data: null, ts: 0 };
 
   const $ = id => document.getElementById(id);
@@ -1051,7 +1059,8 @@
 
   // ============================================================
   // ЧТЕНИЕ CSV С ДАТЧИКА ESP32-S3
-  // Формат строки: timestamp,temp,hum,press
+  // Формат: timestamp\ttemp\thum\tpress (или , / ;)
+  // Числа с запятой как десятичным разделителем
   // ============================================================
   async function fetchSensorsFromCSV(force = false) {
     const now = Date.now();
@@ -1061,21 +1070,38 @@
     const resp = await fetch(CSV_URL, { cache: 'no-store' });
     if (!resp.ok) throw new Error('CSV HTTP ' + resp.status);
     const text = await resp.text();
-    const lines = text.trim().split(/\r?\n/).filter(Boolean);
-    if (lines.length < 2) throw new Error('CSV пуст или нет данных');
-    // Берём последнюю непустую строку (свежие данные)
+    const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
+    if (lines.length < 2) throw new Error('CSV пуст');
+
+    const first = lines[0];
+    const sep = first.includes('\t') ? '\t'
+              : first.includes(';')  ? ';'
+              : ',';
+    const parseLine = (line) => line.split(sep).map(s => s.trim().replace(/^"|"$/g, ''));
+
+    const header = parseLine(lines[0]).map(h => h.toLowerCase());
+    const findCol = (needles) => header.findIndex(h => needles.some(n => h.includes(n)));
+    const idx = {
+      ts:    findCol(['time', 'дата', 'timestamp']),
+      temp:  findCol(['temp', 'температур']),
+      hum:   findCol(['hum', 'влажн']),
+      press: findCol(['press', 'давлен'])
+    };
+
     let lastLine = '';
     for (let i = lines.length - 1; i >= 0; i--) {
       if (lines[i].trim()) { lastLine = lines[i]; break; }
     }
-    const parts = lastLine.split(',');
-    if (parts.length < 4) throw new Error('В CSV меньше 4 колонок');
-    const timestamp = parts[0].trim();
-    const temp = parseFloat(parts[1]);
-    const hum  = parseFloat(parts[2]);
-    const press = parseFloat(parts[3]);
+    const parts = parseLine(lastLine);
+
+    const toNum = v => parseFloat(String(v).replace(',', '.'));
+    const temp  = toNum(parts[idx.temp]);
+    const hum   = toNum(parts[idx.hum]);
+    const press = toNum(parts[idx.press]);
+
     if (isNaN(temp) && isNaN(hum) && isNaN(press)) throw new Error('В CSV нет чисел');
-    const data = { timestamp, temp, hum, press };
+
+    const data = { timestamp: parts[idx.ts], temp, hum, press };
     csvCache = { data, ts: now };
     return data;
   }
@@ -1463,7 +1489,6 @@
     el.precip.textContent = cur.precipitation != null ? cur.precipitation+' мм' : '—';
     el.updateTime.textContent = 'Обновлено: '+fmtTime(new Date());
 
-    // Подпись источника
     if (sensorInfo && sensorInfo.fromSensor) {
       el.statusText.textContent = `ESP32-S3 (Google Sheets) + Open-Meteo · ${current.name}`;
     } else if (sensorInfo && sensorInfo.error) {
@@ -1495,7 +1520,7 @@
     let sensorInfo = null;
 
     try{
-      // 1) Open-Meteo — всегда (нужен для ветра, погодного кода, ощущаемой)
+      // 1) Open-Meteo — для всех (нужен для ветра, кода погоды, ощущаемой)
       const cur = await fetchWeather(current.lat, current.lon);
 
       // 2) Если у адреса есть датчик — подменяем temp/hum/press из CSV

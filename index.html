@@ -962,7 +962,8 @@
       name: 'ул. Линейная, 97, Красноярск',
       subtitle: 'Октябрьский район',
       lat: 56.0256, lon: 92.8473,
-      style: 'city-krasnoyarsk'
+      style: 'city-krasnoyarsk',
+      hasSensor: true
     },
     {
       id: 'chernyshevskogo',
@@ -1008,6 +1009,13 @@
     }
   ];
 
+  // ============================================================
+  // GOOGLE SHEETS CSV (данные с ESP32-S3)
+  // ============================================================
+  const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTjgjKXJbUtN6QEL-Owjo20qQ_im6q2NMyp1XiGhgfarPTC0K_jUTNB25xfKOGTHJ-G8lV6ZXvwuekJ/pub?gid=0&single=true&output=csv';
+  const CSV_CACHE_MS = 5 * 60 * 1000; // кэш 5 минут (по ограничениям Google)
+  let csvCache = { data: null, ts: 0 };
+
   const $ = id => document.getElementById(id);
   const el = {
     scene: $('scene'), stars: $('stars'), clouds: $('clouds'),
@@ -1039,6 +1047,37 @@
       el.locationSelect.appendChild(o);
     });
     el.locationSelect.value = current.id;
+  }
+
+  // ============================================================
+  // ЧТЕНИЕ CSV С ДАТЧИКА ESP32-S3
+  // Формат строки: timestamp,temp,hum,press
+  // ============================================================
+  async function fetchSensorsFromCSV(force = false) {
+    const now = Date.now();
+    if (!force && csvCache.data && (now - csvCache.ts) < CSV_CACHE_MS) {
+      return csvCache.data;
+    }
+    const resp = await fetch(CSV_URL, { cache: 'no-store' });
+    if (!resp.ok) throw new Error('CSV HTTP ' + resp.status);
+    const text = await resp.text();
+    const lines = text.trim().split(/\r?\n/).filter(Boolean);
+    if (lines.length < 2) throw new Error('CSV пуст или нет данных');
+    // Берём последнюю непустую строку (свежие данные)
+    let lastLine = '';
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].trim()) { lastLine = lines[i]; break; }
+    }
+    const parts = lastLine.split(',');
+    if (parts.length < 4) throw new Error('В CSV меньше 4 колонок');
+    const timestamp = parts[0].trim();
+    const temp = parseFloat(parts[1]);
+    const hum  = parseFloat(parts[2]);
+    const press = parseFloat(parts[3]);
+    if (isNaN(temp) && isNaN(hum) && isNaN(press)) throw new Error('В CSV нет чисел');
+    const data = { timestamp, temp, hum, press };
+    csvCache = { data, ts: now };
+    return data;
   }
 
   /* ---------- Генерация города ---------- */
@@ -1409,7 +1448,7 @@
   const hPaToMm = v => v * 0.750062;
   const fmtTime = d => d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 
-  function render(cur){
+  function render(cur, sensorInfo){
     const code = cur.weather_code;
     const temp = cur.temperature_2m;
     el.temp.textContent = temp != null ? Math.round(temp)+'°' : '—';
@@ -1424,6 +1463,15 @@
     el.precip.textContent = cur.precipitation != null ? cur.precipitation+' мм' : '—';
     el.updateTime.textContent = 'Обновлено: '+fmtTime(new Date());
 
+    // Подпись источника
+    if (sensorInfo && sensorInfo.fromSensor) {
+      el.statusText.textContent = `ESP32-S3 (Google Sheets) + Open-Meteo · ${current.name}`;
+    } else if (sensorInfo && sensorInfo.error) {
+      el.statusText.textContent = `Open-Meteo · датчик недоступен · ${current.name}`;
+    } else {
+      el.statusText.textContent = `Open-Meteo · ${current.name}`;
+    }
+
     lastWeather = { temp, weatherCode: code, windSpeed: cur.wind_speed_10m || 0, isDay: cur.is_day };
     applyWeatherScene(lastWeather);
   }
@@ -1435,15 +1483,38 @@
   function showError(msg){ el.error.textContent = msg; el.error.classList.add('show'); }
   function hideError(){ el.error.classList.remove('show'); }
 
+  // ============================================================
+  // ГЛАВНАЯ ЗАГРУЗКА
+  // ============================================================
   async function load(){
     if(loading) return;
     loading = true;
     el.refreshBtn.disabled = true;
     hideError();
+
+    let sensorInfo = null;
+
     try{
+      // 1) Open-Meteo — всегда (нужен для ветра, погодного кода, ощущаемой)
       const cur = await fetchWeather(current.lat, current.lon);
-      render(cur);
-      setStatus(true, `Open-Meteo · ${current.name}`);
+
+      // 2) Если у адреса есть датчик — подменяем temp/hum/press из CSV
+      if (current.hasSensor) {
+        try {
+          const s = await fetchSensorsFromCSV(false);
+          if (!isNaN(s.temp))  cur.temperature_2m       = s.temp;
+          if (!isNaN(s.hum))   cur.relative_humidity_2m = s.hum;
+          if (!isNaN(s.press)) cur.surface_pressure     = s.press; // в гПа
+          sensorInfo = { fromSensor: true };
+        } catch (e) {
+          console.warn('Датчик ESP32-S3 недоступен:', e.message);
+          sensorInfo = { error: e.message };
+          showError('Датчик ESP32-S3 недоступен: ' + e.message + '. Показаны данные Open-Meteo.');
+        }
+      }
+
+      render(cur, sensorInfo);
+      setStatus(true, `Open-Meteo${current.hasSensor ? ' + ESP32' : ''} · ${current.name}`);
     }catch(err){
       console.error(err);
       setStatus(false, 'Ошибка загрузки');
@@ -1478,7 +1549,7 @@
   el.coords.textContent = `Координаты: ${current.lat.toFixed(4)}, ${current.lon.toFixed(4)}`;
 
   el.locationSelect.addEventListener('change', e => setLocation(e.target.value));
-  el.refreshBtn.addEventListener('click', load);
+  el.refreshBtn.addEventListener('click', () => load());
 
   load();
   setInterval(load, 10000);
